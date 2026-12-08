@@ -21,7 +21,7 @@
 読者はフィードだけを使い、原稿・状態ファイルを直接読まない。
 待機時間は早送り防止の制約であり、人間の読書速度の測定ではない。
 """
-from language import add_language, count, unit, ja_chunks, ja_sentences
+from language import add_language, blocks, count, kind, unit, ja_chunks, ja_sentences, split_lines
 import argparse
 import json
 import os
@@ -44,7 +44,7 @@ def chunk(text, lang="en"):
         passages = ja_chunks(text)
         # Expose the opening before later sentences can repair its framing.
         opening, remaining = [], 3
-        while passages and remaining:
+        while passages and remaining and kind(passages[0]) in ("prose", "heading"):
             sentences = ja_sentences(passages.pop(0))
             opening.extend(sentences[:remaining])
             rest = sentences[remaining:]
@@ -52,9 +52,21 @@ def chunk(text, lang="en"):
             if rest:
                 passages.insert(0, "".join(rest))
         return opening + passages
-    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     out, buf, buf_words = [], [], 0
-    for p in paras:
+    for p in blocks(text):
+        k = kind(p)
+        if k not in ("prose", "heading"):
+            # Tables, lists and code are never merged with prose; a heading stays attached.
+            head = []
+            while buf and re.match(r"#{1,6}\s", buf[-1]):
+                head.insert(0, buf.pop())
+            if buf:
+                out.append("\n\n".join(buf))
+            pieces = [p] if k == "code" else split_lines(p, lambda t: len(t.split()), MAX_WORDS)
+            pieces[0] = "\n\n".join(head + [pieces[0]])
+            out.extend(pieces)
+            buf, buf_words = [], 0
+            continue
         w = len(p.split())
         if w > MAX_WORDS:
             if buf:
@@ -106,7 +118,8 @@ BRIEFING = ("This is an incremental understanding probe, not a test of whether "
 
 def chunk_header(i, chunks, lang="en"):
     remaining = sum(count(c, lang) for c in chunks[i + 1:])
-    return f"--- CHUNK {i + 1}/{len(chunks)} ({remaining} {unit(lang)} remain after this) ---"
+    return (f"--- CHUNK {i + 1}/{len(chunks)} [{kind(chunks[i])}] "
+            f"({remaining} {unit(lang)} remain after this) ---")
 
 
 def chunk_footer():

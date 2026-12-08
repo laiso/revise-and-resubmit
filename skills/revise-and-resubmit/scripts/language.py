@@ -35,13 +35,79 @@ def ja_numbers(text):
         visible_text(text))
 
 
+FENCE = re.compile(r"\s*(```|~~~)")
+HEADING = re.compile(r"#{1,6}\s")
+LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
+
+
+def blocks(text):
+    """Blank-line paragraphs, except that a fenced code block is never split."""
+    out, cur, fence = [], [], None
+    for line in text.split("\n"):
+        m = FENCE.match(line)
+        if m and fence is None:
+            fence = m.group(1)
+        elif m and line.strip().startswith(fence):
+            fence = None
+        if not line.strip() and fence is None:
+            if cur:
+                out.append("\n".join(cur).strip()); cur = []
+            continue
+        cur.append(line)
+    if cur and "\n".join(cur).strip():
+        out.append("\n".join(cur).strip())
+    return out
+
+
+def kind(block):
+    lines = [l for l in block.split("\n") if l.strip()]
+    body = [l for l in lines if not HEADING.match(l)]
+    if not body:
+        return "heading"
+    if FENCE.match(body[0]):
+        return "code"
+    if all(l.lstrip().startswith("|") for l in body):
+        return "table"
+    if LIST_ITEM.match(body[0]) and all(LIST_ITEM.match(l) or l[:1] in " \t" for l in body):
+        return "list"
+    return "prose"
+
+
+def split_lines(block, size, maximum):
+    """Cut a table or list at line boundaries so no piece exceeds `maximum`."""
+    out, buf = [], []
+    for line in block.split("\n"):
+        while size(line) > maximum:
+            if buf:
+                out.append("\n".join(buf)); buf = []
+            cut = line.rfind(" ", 1, len(line) // 2 + 1)
+            cut = cut if cut > 0 else len(line) // 2
+            out.append(line[:cut]); line = line[cut:]
+        if buf and size("\n".join(buf + [line])) > maximum:
+            out.append("\n".join(buf)); buf = []
+        buf.append(line)
+    if buf:
+        out.append("\n".join(buf))
+    return out
+
+
 def ja_chunks(text, target=300, maximum=700):
-    out, buf = [], ""
-    for para in re.split(r"\n\s*\n", text):
-        if not para.strip():
+    # Tables, lists and code are passed whole (cut at lines when too long) and never
+    # merged with prose; a heading right before one stays attached to it.
+    out, buf, heads = [], "", ""
+    for para in blocks(text):
+        k = kind(para)
+        if k not in ("prose", "heading"):
+            rest = buf[:len(buf) - len(heads)]
+            if rest.strip():
+                out.append(rest.strip())
+            pieces = [para] if k == "code" else split_lines(para, len, maximum)
+            pieces[0] = heads + pieces[0]
+            out.extend(pieces)
+            buf = heads = ""
             continue
         # Bound unpunctuated text too, without deleting characters or inserting spaces.
-        for sentence in ja_sentences(para.strip()):
+        for sentence in ja_sentences(para):
             while len(sentence) > maximum:
                 if buf:
                     out.append(buf); buf = ""
@@ -53,6 +119,7 @@ def ja_chunks(text, target=300, maximum=700):
                 out.append(buf); buf = ""
         if buf:
             buf += "\n\n"
+        heads = heads + para + "\n\n" if k == "heading" and buf.endswith(para + "\n\n") else ""
     if buf.strip():
         out.append(buf.strip())
     return out

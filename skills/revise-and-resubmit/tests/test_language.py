@@ -40,6 +40,33 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(chunks[2], '担当を分ける。')
         self.assertEqual(chunks[3], '結果を集める。')
 
+    def test_code_block_is_one_chunk(self):
+        code = '```python\nx = 1. y = 2.\n\nprint(x)\n```'
+        chunks = feed.chunk('前置きの文。\n\n' + code + '\n\n後の文。', 'ja')
+        self.assertIn(code, chunks)
+        self.assertEqual(feed.chunk_header(chunks.index(code), chunks, 'ja')[:22],
+                         '--- CHUNK 2/3 [code] (')
+
+    def test_table_and_list_are_not_merged_with_prose(self):
+        draft = ('説明の文。\n\n## 比較\n\n| 案 | 費用 |\n| --- | --- |\n| A | 1 |\n\n'
+                 '続きの文。\n\n- 一つめ\n- 二つめ\n  続き')
+        chunks = feed.chunk(draft, 'ja')
+        self.assertEqual(chunks, ['説明の文。', '## 比較\n\n| 案 | 費用 |\n| --- | --- |\n| A | 1 |',
+                                  '続きの文。', '- 一つめ\n- 二つめ\n  続き'])
+        self.assertEqual([language.kind(c) for c in chunks], ['prose', 'table', 'prose', 'list'])
+
+    def test_long_list_is_cut_at_lines(self):
+        draft = '\n'.join(f'- 項目{i}の説明です。' + 'あ' * 40 for i in range(40))
+        chunks = feed.chunk(draft, 'ja')
+        self.assertGreater(len(chunks), 1)
+        self.assertLessEqual(max(map(len, chunks)), 700)
+        self.assertTrue(all(c.startswith('- ') for c in chunks))
+
+    def test_english_list_is_not_merged_with_prose(self):
+        chunks = feed.chunk('Short intro.\n\n## Steps\n\n- one\n- two\n\nShort outro.')
+        self.assertEqual(chunks, ['Short intro.', '## Steps\n\n- one\n- two', 'Short outro.'])
+        self.assertIn('[list]', feed.chunk_header(1, chunks))
+
     def test_language_persists_in_both_feed_modes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
