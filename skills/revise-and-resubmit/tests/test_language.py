@@ -55,6 +55,18 @@ class LanguageTests(unittest.TestCase):
                                   '続きの文。', '- 一つめ\n- 二つめ\n  続き'])
         self.assertEqual([language.kind(c) for c in chunks], ['prose', 'table', 'prose', 'list'])
 
+    def test_opening_sentences_continue_after_a_list(self):
+        chunks = feed.chunk('# 題名\n\n- 要点\n- 要点\n\n一文目。二文目。三文目。四文目。', 'ja')
+        self.assertEqual(chunks, ['# 題名\n\n- 要点\n- 要点', '一文目。', '二文目。', '三文目。', '四文目。'])
+
+    def test_unclosed_fence_does_not_swallow_the_rest(self):
+        self.assertEqual(language.blocks('```\ncode\n\n後の段落。'), ['```\ncode', '後の段落。'])
+
+    def test_overlong_row_is_cut_under_limit(self):
+        chunks = feed.chunk('| ' + 'あ' * 2000 + ' |', 'ja')
+        self.assertLessEqual(max(map(len, chunks)), 700)
+        self.assertEqual(''.join(chunks).replace(' ', ''), '|' + 'あ' * 2000 + '|')
+
     def test_long_list_is_cut_at_lines(self):
         draft = '\n'.join(f'- 項目{i}の説明です。' + 'あ' * 40 for i in range(40))
         chunks = feed.chunk(draft, 'ja')

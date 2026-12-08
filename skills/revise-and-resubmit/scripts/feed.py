@@ -44,7 +44,9 @@ def chunk(text, lang="en"):
         passages = ja_chunks(text)
         # Expose the opening before later sentences can repair its framing.
         opening, remaining = [], 3
-        while passages and remaining and kind(passages[0]) in ("prose", "heading"):
+        while passages and remaining:
+            if kind(passages[0]) not in ("prose", "heading"):
+                opening.append(passages.pop(0)); continue
             sentences = ja_sentences(passages.pop(0))
             opening.extend(sentences[:remaining])
             rest = sentences[remaining:]

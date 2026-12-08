@@ -54,8 +54,11 @@ def blocks(text):
                 out.append("\n".join(cur).strip()); cur = []
             continue
         cur.append(line)
-    if cur and "\n".join(cur).strip():
-        out.append("\n".join(cur).strip())
+    rest = "\n".join(cur)
+    if fence is not None:  # an unclosed fence: fall back to blank-line paragraphs
+        out.extend(p.strip() for p in re.split(r"\n\s*\n", rest) if p.strip())
+    elif rest.strip():
+        out.append(rest.strip())
     return out
 
 
@@ -80,8 +83,11 @@ def split_lines(block, size, maximum):
         while size(line) > maximum:
             if buf:
                 out.append("\n".join(buf)); buf = []
-            cut = line.rfind(" ", 1, len(line) // 2 + 1)
-            cut = cut if cut > 0 else len(line) // 2
+            cut = len(line) // 2
+            while size(line[:cut]) > maximum:
+                cut //= 2
+            space = line.rfind(" ", 1, cut + 1)
+            cut = space if space > 0 else cut
             out.append(line[:cut]); line = line[cut:]
         if buf and size("\n".join(buf + [line])) > maximum:
             out.append("\n".join(buf)); buf = []
